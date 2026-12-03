@@ -212,30 +212,69 @@ class EasyDict(dict):
     'missing'
     >>> vars(d)
     {}
+
+    Self-referencing and cyclic structures preserve references
+
+    >>> A = {}
+    >>> A['b'] = A
+    >>> ed = EasyDict(A)
+    >>> ed.b is ed and ed['b'] is ed
+    True
+    >>> B = {'a': A}
+    >>> A['b'] = B
+    >>> ed = EasyDict(A)
+    >>> ed.b.a is ed
+    True
+    >>> T = {}
+    >>> T['tup'] = (T,)
+    >>> ed = EasyDict(T)
+    >>> ed.tup[0] is ed
+    True
+    >>> cycle_list = []
+    >>> cycle_list.append({'self_list': cycle_list})
+    >>> ed = EasyDict({'items': cycle_list})
+    >>> ed.items[0].self_list is ed.items
+    True
+    >>> d = EasyDict({'existing': 99})
+    >>> d.update(A)
+    >>> d.b.a.b is d.b and 'existing' not in d.b.a
+    True
     """
     def __init__(self, d=None, **kwargs):
-        if d is None:
-            d = {}
-        else:
-            d = dict(d)        
+        memo = {id(d): self} if type(d) is dict and not kwargs else {}
+        d = {} if d is None else dict(d)
         if kwargs:
             d.update(**kwargs)
         for k, v in d.items():
-            self[k] = v
+            self._set(k, self._convert(v, memo))
         # Class attributes
         for k in self.__class__.__dict__:
-            if not (k.startswith('__') and k.endswith('__')) and k not in ('update', 'pop', 'setdefault'):
+            if not (k.startswith('__') and k.endswith('__')) and k not in ('update', 'pop', 'setdefault', '_convert', '_set'):
                 setattr(self, k, getattr(self, k))
 
-    def __setattr__(self, name, value):
-        if type(value) in (list, tuple):
-            value = type(value)(self.__class__(x)
-                     if isinstance(x, dict) else x for x in value)
-        elif type(value) == dict and not isinstance(value, EasyDict):
-            value = EasyDict(value)
+    def _set(self, name, value):
         if isinstance(name, str):
             super().__setattr__(name, value)
         super().__setitem__(name, value)
+
+    def _convert(self, value, memo):
+        if id(value) in memo:
+            return memo[id(value)]
+        if type(value) is dict:
+            memo[id(value)] = res = EasyDict()
+            for k, v in value.items():
+                res._set(k, self._convert(v, memo))
+            return res
+        if type(value) is list:
+            memo[id(value)] = res = []
+            res.extend(self._convert(x, memo) for x in value)
+            return res
+        if type(value) is tuple:
+            return tuple(self._convert(x, memo) for x in value)
+        return value
+
+    def __setattr__(self, name, value):
+        self._set(name, self._convert(value, {}))
 
     __setitem__ = __setattr__
 
