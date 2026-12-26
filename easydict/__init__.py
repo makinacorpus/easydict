@@ -153,6 +153,32 @@ class EasyDict(dict):
     >>> d
     {'c': 3.0}
 
+    Removed keys are removed as attributes, and the other way round
+
+    >>> d = EasyDict(a=1, b=2, c=3, e=4)
+    >>> del d['a']
+    >>> del d.b
+    >>> d.popitem()
+    ('e', 4)
+    >>> d
+    {'c': 3}
+    >>> [hasattr(d, k) for k in ('a', 'b', 'e')]
+    [False, False, False]
+    >>> del d.a
+    Traceback (most recent call last):
+    ...
+    AttributeError: 'EasyDict' object has no attribute 'a'
+    >>> d.clear()
+    >>> d, hasattr(d, 'c')
+    ({}, False)
+
+    The |= operator updates attributes
+
+    >>> d = EasyDict(a=1)
+    >>> d |= {'a': 2, 'b': {'c': 3}}
+    >>> d.a, d.b.c
+    (2, 3)
+
     Set defaults through attributes, including nested mappings
 
     >>> d = EasyDict()
@@ -224,7 +250,7 @@ class EasyDict(dict):
             self[k] = v
         # Class attributes
         for k in self.__class__.__dict__:
-            if not (k.startswith('__') and k.endswith('__')) and k not in ('update', 'pop', 'setdefault'):
+            if not (k.startswith('__') and k.endswith('__')) and k not in ('update', 'pop', 'popitem', 'clear', 'setdefault', '_discard_attribute'):
                 setattr(self, k, getattr(self, k))
 
     def __setattr__(self, name, value):
@@ -253,9 +279,35 @@ class EasyDict(dict):
         return self[key]
 
     def pop(self, k, *args):
-        if isinstance(k, str) and k in getattr(self, '__dict__', ()):
-            delattr(self, k)
-        return super().pop(k, *args)
+        value = super().pop(k, *args)
+        self._discard_attribute(k)
+        return value
+
+    def popitem(self):
+        key, value = super().popitem()
+        self._discard_attribute(key)
+        return key, value
+
+    def clear(self):
+        for key in list(self):
+            del self[key]
+
+    def __delitem__(self, key):
+        super().__delitem__(key)
+        self._discard_attribute(key)
+
+    def __delattr__(self, name):
+        super().__delattr__(name)
+        if name in self:
+            super().__delitem__(name)
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+    def _discard_attribute(self, key):
+        if isinstance(key, str) and key in self.__dict__:
+            super().__delattr__(key)
 
 
 if __name__ == "__main__":
