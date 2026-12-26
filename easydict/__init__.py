@@ -187,6 +187,16 @@ class EasyDict(dict):
     ...     assert type(d) is EasyDict
     ...     assert vars(d) == {}
 
+    Attributes and items stay the same object after unpickling
+
+    >>> import pickle
+    >>> d = pickle.loads(pickle.dumps(EasyDict(lst=[1], tpl=([2],))))
+    >>> d.lst is d['lst'], d.tpl is d['tpl']
+    (True, True)
+    >>> d.lst.append(3)
+    >>> d['lst']
+    [1, 3]
+
     update does not mutate its argument
 
     >>> src = {'a': 1}
@@ -238,6 +248,11 @@ class EasyDict(dict):
         super().__setitem__(name, value)
 
     __setitem__ = __setattr__
+
+    def __getstate__(self):
+        # Unpickling sets the keys through __setitem__, which also sets the
+        # attributes. Restoring them from the state would replace the values.
+        return {k: v for k, v in self.__dict__.items() if k not in self}
 
     def update(self, e=None, **f):
         d = dict(e) if e else {}
